@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>政治経済シミュレーションゲーム</title>
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    padding: 10px;
+    background: #f0f0f0;
+  }
+  #header {
+    margin-bottom: 10px;
+    font-weight: bold;
+  }
+  #btn-container {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin-bottom: 15px;
+  }
+  button.menu-btn {
+    font-size: 1.2rem;
+    padding: 15px 10px;
+    cursor: pointer;
+    border-radius: 6px;
+    border: none;
+    background-color: #0078d7;
+    color: white;
+    transition: background-color 0.3s;
+    width: 100%;
+  }
+  button.menu-btn:hover:not(:disabled) {
+    background-color: #005fa3;
+  }
+  button.menu-btn:disabled {
+    background-color: #aaa;
+    cursor: default;
+  }
+  #content {
+    background: white;
+    padding: 15px;
+    border-radius: 6px;
+    min-height: 300px;
+    max-height: 600px;
+    overflow-y: auto;
+  }
+  .tax-control, .policy-control {
+    margin: 5px 0;
+  }
+  .tax-control button, .policy-control button {
+    margin-left: 5px;
+    font-weight: bold;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: none;
+    background-color: #0078d7;
+    color: white;
+    cursor: pointer;
+  }
+  .tax-control button:disabled, .policy-control button:disabled {
+    background-color: #aaa;
+    cursor: default;
+  }
+  .city-button {
+    margin: 3px;
+    padding: 8px;
+    border-radius: 6px;
+    background-color: #28a745;
+    color: white;
+    font-weight: bold;
+    cursor: pointer;
+    border: none;
+    min-width: 150px;
+  }
+  .city-button:hover:not(:disabled) {
+    background-color: #1e7e34;
+  }
+  .policy-button {
+    margin: 5px 0;
+    padding: 8px 12px;
+    font-weight: bold;
+    border-radius: 6px;
+    border: none;
+    background-color: #6f42c1;
+    color: white;
+    cursor: pointer;
+  }
+  .policy-button:disabled {
+    background-color: #aaa;
+    cursor: default;
+  }
+</style>
+</head>
+<body>
+
+<div id="header">年: 2001 月: 1 お金: 0 円 人口: 0人</div>
+
+<div id="btn-container">
+  <button id="btnEconomy" class="menu-btn">経済</button>
+  <button id="btnPolitics" class="menu-btn">政治</button>
+  <button id="btnPolicy" class="menu-btn">政策</button>
+  <button id="btnTax" class="menu-btn">税金</button>
+  <button id="btnDevelopment" class="menu-btn">開発</button>
+  <button id="btnAdvanceMonth" class="menu-btn">月を進める</button>
+</div>
+
+<div id="content">
+  <!-- メニューの内容がここに表示されます -->
+</div>
+
+<script>
+(() => {
+  const headerElem = document.getElementById("header");
+  const contentElem = document.getElementById("content");
+
+  const btnEconomy = document.getElementById("btnEconomy");
+  const btnPolitics = document.getElementById("btnPolitics");
+  const btnPolicy = document.getElementById("btnPolicy");
+  const btnTax = document.getElementById("btnTax");
+  const btnDevelopment = document.getElementById("btnDevelopment");
+  const btnAdvanceMonth = document.getElementById("btnAdvanceMonth");
+
+  const ECONOMIC_STATES = ["恐慌", "大不況", "不況", "普通", "好況", "大好況", "バブル"];
+
+  const state = {
+    year: 2001,
+    month: 1,
+    money: 0,
+    populationByCity: {
+      東京: 24000000,
+      大阪: 14000000,
+      名古屋: 12000000,
+      田舎: 30000000
+    },
+    taxRates: {
+      消費税: 20,
+      法人税: 20,
+      所得税: 20,
+    },
+    socialSecurity: {
+      populationSupport: 0,
+      povertySupport: 0,
+    },
+    stockPrice: 25000,
+    inflation: 0,
+    economicIndex: 3,
+    supportRates: {
+      与党: 70,
+      野党: 30,
+    },
+    lastElectionResult: null,
+    policyStatus: {
+      "インフレ開発改革": {active: false, monthsLeft: 0},
+      "金融引き締め": {active: false, monthsLeft: 0, supportPenaltyMonths: 0},
+      "緊急事態条項": {active: false, monthsLeft: 0},
+      "高齢者延命法": {active: false, monthsLeft: 0},
+    },
+    populationChangeRate: 0,
+    taxChangedThisMonth: false,
+    socialSecurityChangedThisMonth: false,
+    eventsLog: [],
+  };
+
+  function getTotalPopulation(){
+    return Object.values(state.populationByCity).reduce((a,b) => a + b, 0);
+  }
+
+  function updateHeader(){
+    headerElem.textContent = `年: ${state.year} 月: ${state.month} お金: ${state.money.toLocaleString()} 円 人口: ${getTotalPopulation().toLocaleString()}人`;
+  }
+
+  function monthlySupportRateUpdate(){
+    const popChangeRate = (state.populationChangeRate || 0);
+    state.supportRates.与党 += popChangeRate;
+    switch(state.economicIndex){
+      case 0: state.supportRates.与党 -= 9; break;
+      case 1: state.supportRates.与党 -= 6; break;
+      case 2: state.supportRates.与党 -= 3; break;
+      case 3: break;
+      case 4: state.supportRates.与党 += 3; break;
+      case 5: state.supportRates.与党 += 6; break;
+      case 6: state.supportRates.与党 += 9; break;
+    }
+    let avgTaxRate = (state.taxRates.消費税 + state.taxRates.法人税 + state.taxRates.所得税) / 3;
+    let taxDiff = 20 - avgTaxRate;
+    if(taxDiff !== 0){
+      state.supportRates.与党 += taxDiff;
+    }
+    let socialSecurityAvg = (state.socialSecurity.populationSupport + state.socialSecurity.povertySupport) / 2;
+    if(socialSecurityAvg > 50){
+      state.supportRates.与党 += 1;
+    } else if(socialSecurityAvg < 10){
+      state.supportRates.与党 -= 1;
+    }
+    state.supportRates.与党 += Math.floor(socialSecurityAvg / 10) * 2;
+    state.supportRates.与党 += (Math.random() * 1 - 0.4);
+
+    if(state.inflation > 300){
+      state.supportRates.与党 -= 1;
+    }
+
+    if(state.supportRates.与党 > 100) state.supportRates.与党 = 100;
+    if(state.supportRates.与党 < 0) state.supportRates.与党 = 0;
+
+    state.supportRates.野党 = 100 - state.supportRates.与党;
+  }
+
+  function calcTaxRevenue(){
+    const pop = getTotalPopulation();
+    const ecoFactorTable = [1,2,5,8,10,15,20];
+    const ecoFactor = ecoFactorTable[state.economicIndex];
+    const consumptionTaxIncome = pop * state.taxRates.消費税 * 10 * 1.3;
+    const corpTaxIncome = pop * state.taxRates.法人税 * ecoFactor * 1.3;
+    const incomeTaxIncome = pop * state.taxRates.所得税 * (state.stockPrice / 2000) * 1.3;
+
+    const supportCost = (state.socialSecurity.populationSupport + state.socialSecurity.povertySupport) * 50e8;
+
+    return Math.floor(consumptionTaxIncome + corpTaxIncome + incomeTaxIncome - supportCost);
+  }
+
+  // イベント関数
+  function monthlyEvent(){
+    // 25%の確率でイベント発生
+    if(Math.random() > 0.25) return; // 発生しない
+
+    const events = [
+      {name: "最大野党不祥事", func: () => { 
+        state.supportRates.与党 = Math.min(100, state.supportRates.与党 + 10);
+        addLog("最大野党不祥事発生。与党支持率+10%");
+      }},
+      {name: "裏金問題", func: () => { 
+        state.supportRates.与党 = Math.max(0, state.supportRates.与党 - 10);
+        addLog("裏金問題発生。与党支持率-10%");
+      }},
+      {name: "海外からの資金供与", func: () => { 
+        state.money += 2e11;
+        addLog("海外から2000億円の資金供与");
+      }},
+      {name: "新興の野党が躍進", func: () => { 
+        state.supportRates.野党 = Math.min(100, state.supportRates.野党 + 8);
+        state.supportRates.与党 = 100 - state.supportRates.野党;
+        addLog("新興野党躍進。野党支持率+8%");
+      }},
+      {name: "他国で戦争勃発", func: () => { 
+        state.money -= 1e11;
+        state.inflation += 3;
+        addLog("他国で戦争勃発。資金-1000億、インフレ率+3%");
+      }},
+      {name: "世界恐慌", func: () => {
+        if(Math.random() > 0.05) return; // 5%の中のさらに5%で発生
+        state.economicIndex = 0; 
+        state.stockPrice = Math.floor(state.stockPrice * 0.5);
+        addLog("世界恐慌発生。経済指数恐慌、株価半減");
+      }},
+      {name: "日本第二次高度成長期", func: () => {
+        state.economicIndex = 6; 
+        state.populationByCity.東京 += 5000000;
+        state.populationByCity.大阪 += 4000000;
+        state.populationByCity.名古屋 += 3000000;
+        state.populationByCity.田舎 += 8000000;
+        addLog("日本第二次高度成長期。経済指数バブル、人口2000万人増加");
+      }},
+      {name: "議会解散", func: () => {
+        if(Math.random() > 0.05) return; // 5%の中のさらに5%で発生
+        addLog("議会解散。即選挙実施");
+        conductElection(true);
+      }},
+    ];
+
+    // ランダムで一つ選んで実行
+    const ev = events[Math.floor(Math.random() * events.length)];
+    ev.func();
+  }
+
+  // ログ記録
+  function addLog(msg){
+    const d = new Date();
+    const timestamp = `${state.year}年${state.month}月`;
+    const line = `${timestamp} - ${msg}`;
+    state.eventsLog.unshift(line);
+    if(state.eventsLog.length > 10) state.eventsLog.pop();
+  }
+
+  // 選挙処理（簡易）
+  function conductElection(force = false){
+    // 与党支持率が過半数なら与党勝利、それ以外はゲームオーバー
+    if(state.supportRates.与党 >= 51){
+      addLog("選挙結果：与党勝利");
+    } else {
+      addLog("選挙結果：与党敗北。ゲームオーバー");
+      alert("ゲームオーバー：与党が過半数を獲得できませんでした。");
+      // リセット等の処理を追加しても良い
+    }
+  }
+
+  // 各メニュー表示処理は省略せず全て含めます
+
+  // 表示：経済メニュー
+  function showEconomyMenu(){
+    const economicStateStr = ECONOMIC_STATES[state.economicIndex] || "不明";
+    const inflationStr = state.inflation.toFixed(2);
+    let html = `<h2>経済状況</h2>
+      <p>経済状態: <b>${economicStateStr}</b></p>
+      <p>株価: <b>${state.stockPrice.toLocaleString()}</b></p>
+      <p>インフレ率: <b>${inflationStr}%</b></p>
+      <hr />
+      <h3>イベントログ（最新10件）</h3><ul>`;
+    for(const log of state.eventsLog){
+      html += `<li>${log}</li>`;
+    }
+    html += `</ul>`;
+    contentElem.innerHTML = html;
+  }
+
+  // 表示：政治メニュー
+  function showPoliticsMenu(){
+    let html = `<h2>政治状況</h2>
+      <p>与党支持率: <b>${state.supportRates.与党.toFixed(2)}%</b></p>
+      <p>野党支持率: <b>${state.supportRates.野党.toFixed(2)}%</b></p>
+      <hr />
+      <p>現在の政策状況:</p><ul>`;
+    for(const p in state.policyStatus){
+      const pol = state.policyStatus[p];
+      if(pol.active){
+        html += `<li>${p} （残り${pol.monthsLeft}ヶ月）</li>`;
+      }
+    }
+    html += `</ul>`;
+    contentElem.innerHTML = html;
+  }
+
+  // 表示：政策メニュー
+  function showPolicyMenu(){
+    let html = `<h2>政策メニュー</h2>`;
+    const policies = Object.keys(state.policyStatus);
+    for(const p of policies){
+      const active = state.policyStatus[p].active;
+      const monthsLeft = state.policyStatus[p].monthsLeft;
+      html += `<button class="policy-button" data-policy="${p}" ${active ? "disabled" : ""}>${p}${active ? `（${monthsLeft}ヶ月残り）` : ""}</button><br/>`;
+    }
+    contentElem.innerHTML = html;
+    contentElem.querySelectorAll(".policy-button").forEach(btn=>{
+      btn.onclick = () => {
+        const name = btn.dataset.policy;
+        runPolicyElection(name);
+      };
+    });
+  }
+
+  // 政策選挙処理（簡易）
+  function runPolicyElection(policyName){
+    let agreeVotes = 0;
+    const support = state.supportRates.与党;
+    switch(policyName){
+      case "インフレ開発改革":
+        agreeVotes = Math.floor(support - state.inflation);
+        break;
+      case "金融引き締め":
+        agreeVotes = Math.floor(support + state.inflation / 3);
+        state.policyStatus["金融引き締め"].supportPenaltyMonths = 6;
+        break;
+      case "緊急事態条項":
+        agreeVotes = Math.floor((support + 1) / 2);
+        break;
+      case "高齢者延命法":
+        agreeVotes = Math.floor(support + state.populationChangeRate * 5);
+        break;
+    }
+    if(agreeVotes > 100) agreeVotes = 100;
+    if(agreeVotes < 0) agreeVotes = 0;
+    const totalVotes = 100;
+    const approved = agreeVotes >= 51;
+
+    alert(`${policyName}選挙結果\n賛成票: ${agreeVotes} / ${totalVotes}\n${approved ? "承認されました" : "否決されました"}`);
+
+    if(approved){
+      activatePolicy(policyName);
+    }
+  }
+
+  // 政策発動
+  function activatePolicy(name){
+    switch(name){
+      case "インフレ開発改革":
+        state.policyStatus[name].active = true;
+        state.policyStatus[name].monthsLeft = 12;
+        break;
+      case "金融引き締め":
+        state.policyStatus[name].active = true;
+        state.policyStatus[name].monthsLeft = 1;
+        break;
+      case "緊急事態条項":
+        state.policyStatus[name].active = true;
+        state.policyStatus[name].monthsLeft = 60;
+        break;
+      case "高齢者延命法":
+        state.policyStatus[name].active = true;
+        state.policyStatus[name].monthsLeft = 12;
+        break;
+    }
+  }
+
+  // 表示：税金メニュー
+  function showTaxMenu(){
+    let html = `<h2>税金メニュー</h2>`;
+
+    const taxes = ["消費税", "法人税", "所得税"];
+    taxes.forEach(tax=>{
+      html += `<div class="tax-control">
+        ${tax}: ${state.taxRates[tax]}% 
+        <button class="tax-minus" data-tax="${tax}">−</button>
+        <button class="tax-plus" data-tax="${tax}">+</button>
+      </div>`;
+    });
+
+    html += `<hr />`;
+
+    const ss = ["populationSupport", "povertySupport"];
+    const ssNames = ["人口支援", "貧困支援"];
+    ss.forEach((key,i)=>{
+      html += `<div class="tax-control">
+        ${ssNames[i]}: ${state.socialSecurity[key]}% 
+        <button class="ss-minus" data-ss="${key}">−</button>
+        <button class="ss-plus" data-ss="${key}">+</button>
+      </div>`;
+    });
+
+    html += `<p>社会保障充実度: ${((state.socialSecurity.populationSupport + state.socialSecurity.povertySupport) / 2).toFixed(2)}%</p>`;
+    html += `<p>毎月の税収(支援費用差引後): ${calcTaxRevenue().toLocaleString()} 円</p>`;
+    contentElem.innerHTML = html;
+
+    // イベント登録
+    contentElem.querySelectorAll(".tax-minus").forEach(btn => {
+      btn.onclick = () => {
+        const tax = btn.dataset.tax;
+        if(state.taxRates[tax] > 0){
+          state.taxRates[tax]--;
+          state.taxChangedThisMonth = true;
+          showTaxMenu();
+        }
+      };
+    });
+    contentElem.querySelectorAll(".tax-plus").forEach(btn => {
+      btn.onclick = () => {
+        const tax = btn.dataset.tax;
+        if(state.taxRates[tax] < 100){
+          state.taxRates[tax]++;
+          state.taxChangedThisMonth = true;
+          showTaxMenu();
+        }
+      };
+    });
+    contentElem.querySelectorAll(".ss-minus").forEach(btn => {
+      btn.onclick = () => {
+        const key = btn.dataset.ss;
+        if(state.socialSecurity[key] > 0){
+          state.socialSecurity[key]--;
+          state.socialSecurityChangedThisMonth = true;
+          showTaxMenu();
+        }
+      };
+    });
+    contentElem.querySelectorAll(".ss-plus").forEach(btn => {
+      btn.onclick = () => {
+        const key = btn.dataset.ss;
+        if(state.socialSecurity[key] < 100){
+          state.socialSecurity[key]++;
+          state.socialSecurityChangedThisMonth = true;
+          showTaxMenu();
+        }
+      };
+    });
+  }
+
+  // 表示：開発メニュー
+  function showDevelopmentMenu(){
+    let html = `<h2>開発メニュー</h2>`;
+
+    Object.entries(state.populationByCity).forEach(([city,pop])=>{
+      html += `<button class="city-button" data-city="${city}">${city} (人口: ${Math.floor(pop).toLocaleString()})</button>`;
+    });
+    contentElem.innerHTML = html;
+
+    // 開発ボタンイベント
+    contentElem.querySelectorAll(".city-button").forEach(btn => {
+      btn.onclick = () => {
+        const city = btn.dataset.city;
+        if(state.money >= 2e10){
+          state.money -= 2e10; // 200億円
+          state.populationByCity[city] = Math.floor(state.populationByCity[city] * 1.01);
+          addLog(`開発実施：${city}の人口が1%増加`);
+          showDevelopmentMenu();
+          updateHeader();
+        } else {
+          alert("お金が足りません。");
+        }
+      };
+    });
+  }
+
+  // 月を進める処理
+  function advanceMonth(){
+    state.month++;
+    if(state.month > 12){
+      state.month = 1;
+      state.year++;
+    }
+
+    // 政策残り時間減少
+    for(let p in state.policyStatus){
+      if(state.policyStatus[p].active){
+        state.policyStatus[p].monthsLeft--;
+        if(state.policyStatus[p].monthsLeft <= 0){
+          state.policyStatus[p].active = false;
+          state.policyStatus[p].monthsLeft = 0;
+          addLog(`${p} の効果終了`);
+        }
+      }
+      if(p==="金融引き締め" && state.policyStatus[p].supportPenaltyMonths > 0){
+        state.supportRates.与党 -= 1;
+        if(state.supportRates.与党 < 0) state.supportRates.与党 = 0;
+        state.policyStatus[p].supportPenaltyMonths--;
+      }
+    }
+
+    // 月毎更新処理（人口・経済・イベント）
+    monthlyPopulationUpdate();
+    monthlyEconomyUpdate();
+
+    // イベント発生（25%の確率で1つ）
+    monthlyEvent();
+
+    // 税収反映
+    const taxIncome = calcTaxRevenue();
+    state.money += taxIncome;
+
+    // 支持率更新
+    monthlySupportRateUpdate();
+
+    // 税変更は月1回までリセット
+    state.taxChangedThisMonth = false;
+    state.socialSecurityChangedThisMonth = false;
+
+    updateHeader();
+
+    addLog(`月進行: ${state.year}年${state.month}月 終了`);
+
+    // 現在表示中のメニューを再表示
+    if(currentMenu) {
+      currentMenu();
+    }
+  }
+
+  // 人口変化更新
+  function monthlyPopulationUpdate(){
+    // 開発、政策などで変化した人口増減率
+    const baseGrowth = 0.001; // 毎月0.1%自然増加
+    const inflFactor = 1 - state.inflation / 500; // インフレ高いと少し減少傾向
+    let growthRate = baseGrowth * inflFactor;
+
+    if(state.policyStatus["高齢者延命法"].active){
+      growthRate += 0.0005; // 延命法効果で増加
+    }
+    // 田舎は少し減少傾向も入れてみる（例）
+    state.populationByCity.田舎 = Math.floor(state.populationByCity.田舎 * (1 + growthRate - 0.0002));
+    state.populationByCity.東京 = Math.floor(state.populationByCity.東京 * (1 + growthRate));
+    state.populationByCity.大阪 = Math.floor(state.populationByCity.大阪 * (1 + growthRate));
+    state.populationByCity.名古屋 = Math.floor(state.populationByCity.名古屋 * (1 + growthRate));
+
+    state.populationChangeRate = growthRate * 100;
+  }
+
+  // 経済の月間更新
+  function monthlyEconomyUpdate(){
+    // 簡易的に株価の変動をランダムで少し上下
+    const change = (Math.random() - 0.5) * 1000;
+    state.stockPrice = Math.max(1000, Math.floor(state.stockPrice + change));
+
+    // インフレは政策による変動など考慮
+    if(state.policyStatus["インフレ開発改革"].active){
+      state.inflation += 1.5;
+    } else if(state.policyStatus["金融引き締め"].active){
+      state.inflation -= 1;
+      if(state.inflation < 0) state.inflation = 0;
+    } else {
+      // 自然インフレ変動
+      state.inflation += (Math.random() - 0.5) * 0.2;
+      if(state.inflation < 0) state.inflation = 0;
+    }
+
+    // 経済指数変動（例）
+    let ecoChange = 0;
+    if(state.inflation > 150){
+      ecoChange = -1;
+    } else if(state.inflation < 30){
+      ecoChange = 1;
+    }
+    state.economicIndex += ecoChange;
+
+    if(state.economicIndex < 0) state.economicIndex = 0;
+    if(state.economicIndex > 6) state.economicIndex = 6;
+  }
+
+  // ボタンメニュー表示切替
+  let currentMenu = null;
+
+  btnEconomy.onclick = () => { currentMenu = showEconomyMenu; showEconomyMenu(); };
+  btnPolitics.onclick = () => { currentMenu = showPoliticsMenu; showPoliticsMenu(); };
+  btnPolicy.onclick = () => { currentMenu = showPolicyMenu; showPolicyMenu(); };
+  btnTax.onclick = () => { currentMenu = showTaxMenu; showTaxMenu(); };
+  btnDevelopment.onclick = () => { currentMenu = showDevelopmentMenu; showDevelopmentMenu(); };
+  btnAdvanceMonth.onclick = () => { advanceMonth(); };
+
+  updateHeader();
+  showEconomyMenu();
+
+})();
+</script>
+
+</body>
+</html>
